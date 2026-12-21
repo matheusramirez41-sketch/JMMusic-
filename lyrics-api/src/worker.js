@@ -162,9 +162,13 @@ async function searchCatalog(request, env, url) {
   const artist = clean(url.searchParams.get("artist_name"), 180);
   if (!q && !track) return json({ error: "Provide q or track_name" }, 400);
   if (!env.DB) return json({ error: "D1 binding DB is not configured" }, 503);
-  const local = await env.DB.prepare(
-    "SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE status='published' AND (lower(track_name) LIKE lower(?) OR lower(artist_name) LIKE lower(?) OR lower(plain_lyrics) LIKE lower(?) OR lower(synced_lyrics) LIKE lower(?)) ORDER BY track_name LIMIT 20"
-  ).bind("%" + (q || track) + "%", "%" + (q || artist) + "%", "%" + (q || track) + "%", "%" + (q || track) + "%").all();
+  const local = q
+    ? await env.DB.prepare(
+        "SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE status='published' AND (lower(plain_lyrics) LIKE lower(?) OR lower(synced_lyrics) LIKE lower(?)) ORDER BY track_name LIMIT 20"
+      ).bind("%" + q + "%", "%" + q + "%").all()
+    : await env.DB.prepare(
+        "SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE status='published' AND (lower(track_name) LIKE lower(?) OR lower(artist_name) LIKE lower(?)) ORDER BY track_name LIMIT 20"
+      ).bind("%" + track + "%", "%" + artist + "%").all();
   let external = [];
   try {
     if (!await providerAllowed(env, "lrclib-search")) throw new Error("External lyrics search is temporarily throttled");
