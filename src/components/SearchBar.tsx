@@ -168,7 +168,7 @@ export const SearchBar: React.FC<SearchBarProps> = React.memo(({
             type="text"
             value={inputValue}
             onChange={handleInputChange}
-            placeholder={filterType === 'lyrics' ? 'Busca una frase en las letras guardadas en este teléfono...' : 'Buscar canción, artista o álbum (ej. Bad Bunny, Coldplay, Shakira, Queen...)'}
+            placeholder={filterType === 'lyrics' ? 'Busca una frase que recuerdes de la canción...' : 'Buscar canción, artista o álbum (ej. Bad Bunny, Coldplay, Shakira, Queen...)'}
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"

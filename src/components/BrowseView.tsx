@@ -608,10 +608,10 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
           {searchFilter === 'lyrics' && (
             <section className="space-y-3 rounded-3xl border border-cyan-500/20 bg-slate-900/70 p-5">
               <h3 className="text-lg font-black text-white">Coincidencias en la letra</h3>
-              <p className="text-xs text-slate-400">Busca en letras precargadas y letras guardadas previamente en este teléfono; no consulta todo el catálogo musical.</p>
+              <p className="text-xs text-slate-400">Busca frases en el catálogo de JMMusic y en las fuentes conectadas a su API.</p>
               {lyricSearchError && <p className="text-sm text-rose-300">{lyricSearchError}</p>}
               {!isSearchingApi && !lyricSearchError && lyricSearchResults.length === 0 && (
-                <p className="text-sm text-slate-400">Esa frase no aparece en las letras guardadas. Carga primero la letra de esa canción y vuelve a buscar.</p>
+                <p className="text-sm text-slate-400">No encontré coincidencias para esa frase en el catálogo disponible.</p>
               )}
               {lyricSearchResults.map(hit => {
                 const resultTrack: Track = {

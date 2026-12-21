@@ -193,110 +193,35 @@ export async function searchAndFetchLyrics(
   }
 
   try {
-    // 3. Exact match query with full artist name
-    let getUrl = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(cleanArtist)}`;
-    let res = await fetch(getUrl, { signal: AbortSignal.timeout(3500) });
-
-    // If full artist didn't match and primary artist is different, try primary artist (e.g. Bad Bunny instead of Bad Bunny & Chencho Corleone)
-    if (!res.ok && primaryArtist && primaryArtist !== cleanArtist) {
-      getUrl = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(primaryArtist)}`;
-      res = await fetch(getUrl, { signal: AbortSignal.timeout(3500) });
-    }
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data.syncedLyrics) {
-        const parsed = parseLrc(data.syncedLyrics);
-        if (parsed.length > 0) {
-          const payload = {
-            syncedLyrics: parsed,
-            plainLyrics: data.plainLyrics || null,
-            trackTitle: data.trackName || cleanTitle,
-            artist: data.artistName || cleanArtist
-          };
-          saveLyricsToCache(key1, payload);
-          saveLyricsToCache(normKey1, payload);
-          return payload;
-        }
-      } else if (data.plainLyrics) {
-        const payload = {
-          syncedLyrics: null,
-          plainLyrics: data.plainLyrics,
-          trackTitle: data.trackName || cleanTitle,
-          artist: data.artistName || cleanArtist
-        };
-        saveLyricsToCache(key1, payload);
-        saveLyricsToCache(normKey1, payload);
-        return payload;
-      }
-    }
-
-    // 4. Broad search query (fall back to search endpoint)
-    const query = `${cleanTitle} ${primaryArtist || cleanArtist}`.trim();
-    const searchUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`;
-    const searchRes = await fetch(searchUrl, { signal: AbortSignal.timeout(4500) });
-
-    if (searchRes.ok) {
-      const items = await searchRes.json();
-      if (Array.isArray(items) && items.length > 0) {
-        // Find best candidate with real syncedLyrics
-        const bestWithSync = items.find((item: any) => Boolean(item.syncedLyrics));
-        if (bestWithSync && bestWithSync.syncedLyrics) {
-          const parsed = parseLrc(bestWithSync.syncedLyrics);
-          if (parsed.length > 0) {
-            const payload = {
-              syncedLyrics: parsed,
-              plainLyrics: bestWithSync.plainLyrics || null,
-              trackTitle: bestWithSync.trackName || bestWithSync.name || cleanTitle,
-              artist: bestWithSync.artistName || cleanArtist
-            };
-            saveLyricsToCache(key1, payload);
-            saveLyricsToCache(normKey1, payload);
-            return payload;
-          }
-        }
-
-        const firstWithPlain = items.find((item: any) => Boolean(item.plainLyrics));
-        if (firstWithPlain && firstWithPlain.plainLyrics) {
-          const payload = {
-            syncedLyrics: null,
-            plainLyrics: firstWithPlain.plainLyrics,
-            trackTitle: firstWithPlain.trackName || cleanTitle,
-            artist: firstWithPlain.artistName || cleanArtist
-          };
-          saveLyricsToCache(key1, payload);
-          saveLyricsToCache(normKey1, payload);
-          return payload;
-        }
-      }
-    }
+    const fetchFromApi = async (artist: string) => {
+      const url = new URL("https://jmmusic-lyrics-api.matheusramirez41.workers.dev/v1/lyrics");
+      url.searchParams.set("track_name", cleanTitle);
+      url.searchParams.set("artist_name", artist);
+      const response = await fetch(url.toString(), { signal: AbortSignal.timeout(12000) });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error("JMMusic Lyrics API: " + response.status);
+      const data: any = await response.json();
+      const parsed = Array.isArray(data.lines) && data.lines.length
+        ? data.lines.map((line: any) => ({ time: Number(line.time), text: String(line.text || "") })).filter((line: SyncedLyricLine) => Number.isFinite(line.time) && line.text)
+        : (data.synced_lyrics ? parseLrc(data.synced_lyrics) : []);
+      const plain = data.plain_lyrics || data.plainLyrics || (parsed.length ? parsed.map((line: SyncedLyricLine) => line.text).join("\n") : null);
+      if (!parsed.length && !plain) return null;
+      const payload = {
+        syncedLyrics: parsed.length ? parsed : null,
+        plainLyrics: plain,
+        trackTitle: data.track_name || data.trackName || cleanTitle,
+        artist: data.artist_name || data.artistName || artist
+      };
+      saveLyricsToCache(key1, payload);
+      saveLyricsToCache(normKey1, payload);
+      return payload;
+    };
+    let payload = await fetchFromApi(cleanArtist);
+    if (!payload && primaryArtist && primaryArtist !== cleanArtist) payload = await fetchFromApi(primaryArtist);
+    if (payload) return payload;
   } catch (error) {
-    console.warn('LRCLIB network lookup notice:', error);
+    console.warn("JMMusic Lyrics API lookup notice:", error);
   }
-
-  // 5. Proxy fallback via backend /api/lyrics
-  try {
-    const proxyUrl = `/api/lyrics?track=${encodeURIComponent(cleanTitle)}&artist=${encodeURIComponent(primaryArtist || cleanArtist)}`;
-    const proxyRes = await fetch(proxyUrl, { signal: AbortSignal.timeout(4000) });
-    if (proxyRes.ok) {
-      const pData: any = await proxyRes.json();
-      if (pData.success && pData.syncedLyrics) {
-        const parsed = parseLrc(pData.syncedLyrics);
-        if (parsed.length > 0) {
-          const payload = {
-            syncedLyrics: parsed,
-            plainLyrics: pData.plainLyrics || null,
-            trackTitle: pData.trackName || cleanTitle,
-            artist: pData.artistName || cleanArtist
-          };
-          saveLyricsToCache(key1, payload);
-          saveLyricsToCache(normKey1, payload);
-          return payload;
-        }
-      }
-    }
-  } catch {}
-
   return null;
 }
 
@@ -314,28 +239,14 @@ function normalizeLyricSearchText(value: string): string {
     .replace(new RegExp('[^a-z0-9\\s]', 'g'), ' ').replace(new RegExp('\\s+', 'g'), ' ').trim();
 }
 
-/** Search only lyrics already bundled or cached on this device; no fake global-catalog search. */
-export function searchLyricsByPhrase(phrase: string): LyricSearchHit[] {
-  const query = normalizeLyricSearchText(phrase);
+/** Search the JMMusic catalog and external metadata through our API; lyrics text is not copied into search results. */
+export async function searchLyricsByPhrase(phrase: string): Promise<LyricSearchHit[]> {
+  const query = phrase.trim();
   if (query.length < 4) return [];
-  const results: LyricSearchHit[] = [];
-  const seen = new Set<string>();
-  const addMatch = (title: string, artist: string, lyrics: string) => {
-    const normalized = normalizeLyricSearchText(lyrics);
-    const index = normalized.indexOf(query);
-    const key = normalizeLyricSearchText(title + " " + artist);
-    if (index < 0 || seen.has(key)) return;
-    seen.add(key);
-    const snippet = lyrics.slice(Math.max(0, index - 70), Math.min(lyrics.length, index + phrase.length + 100)).replace(new RegExp("\\s+", "g"), " ").trim();
-    results.push({ id: results.length + 1, trackName: title, artistName: artist, albumName: "", duration: 0, snippet });
-  };
-  lyricsMemoryCache.forEach(item => {
-    const lyrics = item.plainLyrics || (item.syncedLyrics || []).map(line => line.text).join("\n");
-    addMatch(item.trackTitle, item.artist, lyrics);
-  });
-  Object.values(PRELOADED_SYNCED_LRC).forEach(item => {
-    const lyrics = parseLrc(item.lrc).map(line => line.text).join("\n");
-    addMatch(item.title, item.artist, lyrics);
-  });
-  return results.slice(0, 20);
+  const response = await fetch("https://jmmusic-lyrics-api.matheusramirez41.workers.dev/v1/lyrics/search?q=" + encodeURIComponent(query), { signal: AbortSignal.timeout(12000) });
+  if (!response.ok) throw new Error("JMMusic Lyrics API: " + response.status);
+  const data: any = await response.json();
+  const local = Array.isArray(data.results) ? data.results.map((hit: any) => ({ id: Number(hit.id), trackName: String(hit.track_name), artistName: String(hit.artist_name), albumName: String(hit.album_name || ""), duration: Number(hit.duration_seconds || 0), snippet: "Coincidencia encontrada en el catálogo JMMusic." })) : [];
+  const external = Array.isArray(data.external) ? data.external.map((hit: any) => ({ id: -Math.abs(Number(hit.provider_id)), trackName: String(hit.track_name), artistName: String(hit.artist_name), albumName: String(hit.album_name || ""), duration: Number(hit.duration_seconds || 0), snippet: "Coincidencia encontrada en LRCLIB a través de JMMusic." })) : [];
+  return [...local, ...external].slice(0, 20);
 }
