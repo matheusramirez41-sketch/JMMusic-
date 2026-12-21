@@ -96,29 +96,54 @@ async function localLookup(env, track, artist, album, duration) {
 async function providerGet(env, track, artist, album, duration) {
   if (!await providerAllowed(env, "lrclib-get")) throw Object.assign(new Error("JMMusic is protecting the external lyrics provider quota"), { status: 503, retryAfter: 30 });
   const base = (env.LRCLIB_BASE_URL || "https://lrclib.net").replace(/\/$/, "");
-  const url = new URL(base + "/api/get");
-  url.searchParams.set("track_name", track);
-  url.searchParams.set("artist_name", artist);
-  if (album) url.searchParams.set("album_name", album);
-  if (duration) url.searchParams.set("duration", String(duration));
-  const response = await fetch(url, {
-    headers: {
-      "User-Agent": env.LRCLIB_USER_AGENT || "JMMusic Lyrics API/1.0",
-      "Accept": "application/json",
-    },
-    signal: AbortSignal.timeout(8000),
-  });
-  if (response.status === 404) return null;
-  if (response.status === 429) {
+  const headers = {
+    "User-Agent": env.LRCLIB_USER_AGENT || "JMMusic Lyrics API/1.0",
+    "Accept": "application/json",
+  };
+  const exactUrl = new URL(base + "/api/get");
+  exactUrl.searchParams.set("track_name", track);
+  exactUrl.searchParams.set("artist_name", artist);
+  if (album) exactUrl.searchParams.set("album_name", album);
+  if (duration) exactUrl.searchParams.set("duration", String(duration));
+  let response = await fetch(exactUrl, { headers, signal: AbortSignal.timeout(8000) });
+  let data = null;
+  if (response.status === 404) {
+    const searchUrl = new URL(base + "/api/search");
+    searchUrl.searchParams.set("q", [track, artist].filter(Boolean).join(" "));
+    response = await fetch(searchUrl, { headers, signal: AbortSignal.timeout(8000) });
+    if (response.ok) {
+      const candidates = await response.json();
+      const targetTrack = normalize(track);
+      const targetArtist = normalize(artist);
+      const ranked = (Array.isArray(candidates) ? candidates : []).map((item) => {
+        const candidateTrack = normalize(item.trackName || item.name || "");
+        const candidateArtist = normalize(item.artistName || "");
+        const titleScore = candidateTrack === targetTrack ? 2 : (candidateTrack.includes(targetTrack) || targetTrack.includes(candidateTrack) ? 1 : 0);
+        const artistScore = candidateArtist === targetArtist ? 2 : (candidateArtist.includes(targetArtist) || targetArtist.includes(candidateArtist) ? 1 : 0);
+        return { item, score: titleScore + artistScore };
+      }).sort((a, b) => b.score - a.score);
+      if (ranked[0]?.score >= 3) data = ranked[0].item;
+    }
+    if (!data && !response.ok && response.status !== 404) {
+      if (response.status === 429) {
+        const retry = Number(response.headers.get("Retry-After") || 30);
+        throw Object.assign(new Error("Lyrics provider rate limit reached"), { status: 503, retryAfter: Math.min(Math.max(retry, 1), 300) });
+      }
+      throw Object.assign(new Error("Lyrics provider unavailable"), { status: 502 });
+    }
+  } else if (response.status === 429) {
     const retry = Number(response.headers.get("Retry-After") || 30);
     throw Object.assign(new Error("Lyrics provider rate limit reached"), { status: 503, retryAfter: Math.min(Math.max(retry, 1), 300) });
+  } else if (!response.ok) {
+    throw Object.assign(new Error("Lyrics provider unavailable"), { status: 502 });
+  } else {
+    data = await response.json();
   }
-  if (!response.ok) throw Object.assign(new Error("Lyrics provider unavailable"), { status: 502 });
-  const data = await response.json();
+  if (!data) return null;
   return {
     id: data.id,
-    track_name: data.trackName,
-    artist_name: data.artistName,
+    track_name: data.trackName || data.name || track,
+    artist_name: data.artistName || artist,
     album_name: data.albumName || null,
     duration_seconds: data.duration || null,
     plain_lyrics: data.plainLyrics || null,
@@ -138,26 +163,30 @@ async function searchCatalog(request, env, url) {
   if (!q && !track) return json({ error: "Provide q or track_name" }, 400);
   if (!env.DB) return json({ error: "D1 binding DB is not configured" }, 503);
   const local = await env.DB.prepare(
-    "SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE status='published' AND (lower(track_name) LIKE lower(?) OR lower(artist_name) LIKE lower(?)) ORDER BY track_name LIMIT 20"
-  ).bind("%" + (q || track) + "%", "%" + (q || artist) + "%").all();
+    "SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE status='published' AND (lower(track_name) LIKE lower(?) OR lower(artist_name) LIKE lower(?) OR lower(plain_lyrics) LIKE lower(?) OR lower(synced_lyrics) LIKE lower(?)) ORDER BY track_name LIMIT 20"
+  ).bind("%" + (q || track) + "%", "%" + (q || artist) + "%", "%" + (q || track) + "%", "%" + (q || track) + "%").all();
   let external = [];
   try {
     if (!await providerAllowed(env, "lrclib-search")) throw new Error("External lyrics search is temporarily throttled");
-    const remoteUrl = new URL((env.LRCLIB_BASE_URL || "https://lrclib.net") + "/api/v2/search");
-    if (q) remoteUrl.searchParams.set("q", q);
-    else {
-      remoteUrl.searchParams.set("track_name", track);
-      if (artist) remoteUrl.searchParams.set("artist_name", artist);
-    }
+    const remoteUrl = new URL((env.LRCLIB_BASE_URL || "https://lrclib.net") + "/api/search");
+    const searchTerm = q || (track + " " + artist).trim();
+    remoteUrl.searchParams.set("q", searchTerm);
     const remote = await fetch(remoteUrl, {
       headers: { "User-Agent": env.LRCLIB_USER_AGENT || "JMMusic Lyrics API/1.0", "Accept": "application/json" },
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(7000),
     });
-    if (remote.ok) external = (await remote.json()).slice(0, 20).map((x) => ({
-      provider: "LRCLIB", provider_id: x.id, track_name: x.trackName, artist_name: x.artistName,
-      album_name: x.albumName, duration_seconds: x.duration, has_synced_lyrics: x.hasSyncedLyrics,
-      has_word_sync: x.hasWordSync,
-    }));
+    if (remote.ok) {
+      const records = await remote.json();
+      const needle = normalize(searchTerm);
+      external = (Array.isArray(records) ? records : []).filter((x) => {
+        const lyricText = normalize((x.plainLyrics || "") + " " + (x.syncedLyrics || ""));
+        return q ? lyricText.includes(needle) : true;
+      }).slice(0, 20).map((x) => ({
+        provider: "LRCLIB", provider_id: x.id, track_name: x.trackName, artist_name: x.artistName,
+        album_name: x.albumName, duration_seconds: x.duration, has_synced_lyrics: Boolean(x.syncedLyrics),
+        has_word_sync: Boolean(x.hasWordSync),
+      }));
+    }
   } catch { /* Local results remain available if the provider is down. */ }
   return json({
     results: local.results.map((x) => ({
