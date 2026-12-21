@@ -46,27 +46,17 @@ function corsHeaders(request, env) {
   };
 }
 
-async function rateLimit(request, env, scope = "read") {
-  if (!env.DB) return true;
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const salt = env.RATE_LIMIT_SALT || "jmmusic-public-rate-limit";
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + ":" + ip));
-  const key = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const now = Math.floor(Date.now() / 1000);
-  const windowSeconds = scope === "write" ? 3600 : 60;
-  const limit = scope === "write" ? 10 : 90;
-  const bucket = scope + ":" + key;
-  const row = await env.DB.prepare("SELECT window_start, request_count FROM api_rate_limits WHERE bucket_key = ?")
-    .bind(bucket).first();
-  if (!row || now - row.window_start >= windowSeconds) {
-    await env.DB.prepare("INSERT INTO api_rate_limits(bucket_key, window_start, request_count) VALUES(?, ?, 1) ON CONFLICT(bucket_key) DO UPDATE SET window_start=excluded.window_start, request_count=1")
-      .bind(bucket, now).run();
-    return true;
-  }
-  if (row.request_count >= limit) return false;
-  await env.DB.prepare("UPDATE api_rate_limits SET request_count = request_count + 1 WHERE bucket_key = ?")
-    .bind(bucket).run();
-  return true;
+async function rateLimit(request, env) {
+  if (!env.API_LIMITER) return true;
+  const key = request.headers.get("CF-Connecting-IP") || "anonymous";
+  const result = await env.API_LIMITER.limit({ key });
+  return result.success;
+}
+
+async function providerAllowed(env, key) {
+  if (!env.PROVIDER_LIMITER) return true;
+  const result = await env.PROVIDER_LIMITER.limit({ key });
+  return result.success;
 }
 
 function authorized(request, env) {
@@ -151,6 +141,7 @@ async function searchCatalog(request, env, url) {
   ).bind("%" + (q || track) + "%", "%" + (q || artist) + "%").all();
   let external = [];
   try {
+    if (!await providerAllowed(env, "lrclib-search")) throw new Error("External lyrics search is temporarily throttled");
     const remoteUrl = new URL((env.LRCLIB_BASE_URL || "https://lrclib.net") + "/api/v2/search");
     if (q) remoteUrl.searchParams.set("q", q);
     else {
@@ -218,7 +209,7 @@ async function handle(request, env) {
     } catch { return json({ ok: false, database: "error" }, 503); }
   }
   if (!url.pathname.startsWith("/v1/")) return json({ error: "Not found" }, 404);
-  if (!await rateLimit(request, env, request.method === "POST" ? "write" : "read")) {
+  if (!await rateLimit(request, env)) {
     return json({ error: "Rate limit exceeded" }, 429, { "retry-after": "60" });
   }
   if (url.pathname === "/v1/lyrics/search" && request.method === "GET") return searchCatalog(request, env, url);
