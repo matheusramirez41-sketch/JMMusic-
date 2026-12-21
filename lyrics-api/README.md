@@ -1,6 +1,6 @@
 # JMMusic Lyrics API
 
-A standalone Cloudflare Worker + D1 service for JMMusic. The API prioritizes the rights-cleared JMMusic catalog and uses LRCLIB as a live fallback, not as a database to scrape or mirror.
+A standalone Cloudflare Worker + D1 service for JMMusic. The API prioritizes JMMusic-owned records, then fans out to LRCLIB and up to four operator-configured synchronized-lyrics providers. External results are kept separate from the first-party catalog.
 
 ## Important content policy
 
@@ -15,7 +15,8 @@ A public lyrics API does not grant redistribution rights. LRCLIB's own terms sta
 ## API
 
 - `GET /health` — checks D1, KV cache, and D1 read-replica session support.
-- `GET /v1/lyrics?track_name=...&artist_name=...&album_name=...&duration_seconds=...` — own catalog first, then live LRCLIB exact-signature lookup.
+- `GET /v1/lyrics?track_name=...&artist_name=...&album_name=...&duration_seconds=...` — own catalog first, then parallel provider lookup; returns the first synchronized match.
+- `GET /v1/lyrics/search?q=...` — searches JMMusic plus LRCLIB and all configured providers; external matches remain clearly separated.
 - `GET /v1/catalog` — paginated browse of JMMusic-owned published tracks only (`q`, `artist`, `page`, `limit`).
 - `GET /v1/catalog/stats` — first-party catalog counts (tracks, artists, synced/plain records).
 - `GET /v1/lyrics/search?q=...` or `?track_name=...&artist_name=...` — searches JMMusic's catalog and returns LRCLIB metadata separately.
@@ -24,7 +25,7 @@ A public lyrics API does not grant redistribution rights. LRCLIB's own terms sta
 
 Synced lines are returned as `lines: [{time, text}]`, with seconds as floating-point values. The original LRC string is retained for exact timing.
 
-## Deploy
+## Multiple provider connectors\n\nLRCLIB is built in. To add up to four more providers, set the Worker variable `LYRICS_PROVIDERS` to a JSON array. Each entry is operator-controlled and must point to an HTTPS endpoint implementing the JMMusic JSON connector contract:\n\n```json\n[\n  { "name": "ProviderA", "type": "jmmusic-json", "base_url": "https://lyrics-provider.example", "api_key_env": "PROVIDER_A_TOKEN" },\n  { "name": "ProviderB", "type": "jmmusic-json", "base_url": "https://another-provider.example" }\n]\n```\n\nFor lookup, the connector must support `GET /v1/lyrics?track_name=...&artist_name=...&album_name=...&duration_seconds=...` and return JSON containing `synced_lyrics` (LRC), `track_name`, `artist_name`, optional `album_name`, `duration_seconds`, `language`, and `has_word_sync`. For search, it must support `GET /v1/lyrics/search?q=...` and return `{ "results": [{ "track_name": "...", "artist_name": "...", "has_synced_lyrics": true }] }`. If `api_key_env` is supplied, create that named Worker secret; its value is sent as a Bearer token. Configure only providers whose API terms allow this use. Requests run concurrently with a 6–7 second timeout; provider results are not persisted. The list is capped at four additional providers to protect latency and quotas.\n\nThis connector contract does not magically create provider accounts or API access. A provider is active only after a real compatible endpoint and any required credentials are configured.\n\n## Deploy
 
 1. Create a Cloudflare D1 database named `jmmusic-lyrics`.
 2. Replace `REPLACE_WITH_D1_DATABASE_ID` in `wrangler.toml` with the returned ID.
