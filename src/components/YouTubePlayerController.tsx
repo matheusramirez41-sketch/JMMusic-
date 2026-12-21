@@ -358,7 +358,7 @@ export const YouTubePlayerController: React.FC<YouTubePlayerControllerProps> = (
     };
 
     updatePosition();
-    const interval = setInterval(updatePosition, 60);
+    const interval = setInterval(updatePosition, 250);
     window.addEventListener('resize', updatePosition);
     window.addEventListener('scroll', updatePosition, true);
 
