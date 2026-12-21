@@ -52,7 +52,17 @@ jobs:
           if (!response.ok || !Array.isArray(data.lines) || data.lines.length === 0) {
             throw new Error("Synced lyrics smoke test failed: HTTP " + response.status);
           }
-          console.log(JSON.stringify({ health: health.ok, database: health.database, source: data.source?.name, synced_lines: data.lines.length }));
+          const catalogResponse = await fetch(base + "/v1/catalog?limit=5");
+          const catalog = await catalogResponse.json();
+          if (!catalogResponse.ok || catalog.catalog !== "JMMusic" || !Array.isArray(catalog.results) || typeof catalog.total !== "number") {
+            throw new Error("JMMusic catalog endpoint failed: HTTP " + catalogResponse.status + " " + JSON.stringify(catalog));
+          }
+          const statsResponse = await fetch(base + "/v1/catalog/stats");
+          const stats = await statsResponse.json();
+          if (!statsResponse.ok || stats.catalog !== "JMMusic" || typeof stats.tracks !== "number" || typeof stats.synced_tracks !== "number") {
+            throw new Error("JMMusic catalog stats endpoint failed: HTTP " + statsResponse.status + " " + JSON.stringify(stats));
+          }
+          console.log(JSON.stringify({ health: health.ok, database: health.database, source: data.source?.name, synced_lines: data.lines.length, catalog_tracks: catalog.total, synced_tracks: stats.synced_tracks }));
           NODE
 
   test-app-integration:
