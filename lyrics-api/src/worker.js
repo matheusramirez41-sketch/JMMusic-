@@ -181,12 +181,13 @@ async function searchCatalog(request, env, url) {
   if (!q && !track) return json({ error: "Provide q or track_name" }, 400);
   if (!env.DB) return json({ error: "D1 binding DB is not configured" }, 503);
   let local = { results: [] };
+  const db = typeof env.DB.withSession === "function" ? env.DB.withSession("first-unconstrained") : env.DB;
   try {
     local = q
-      ? await env.DB.prepare(
+      ? await db.prepare(
           "SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE status='published' AND (lower(plain_lyrics) LIKE lower(?) OR lower(synced_lyrics) LIKE lower(?)) ORDER BY track_name LIMIT 20"
         ).bind("%" + q + "%", "%" + q + "%").all()
-      : await env.DB.prepare(
+      : await db.prepare(
           "SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE status='published' AND (lower(track_name) LIKE lower(?) OR lower(artist_name) LIKE lower(?)) ORDER BY track_name LIMIT 20"
         ).bind("%" + track + "%", "%" + artist + "%").all();
   } catch (error) {
