@@ -174,6 +174,33 @@ async function providerGet(env, track, artist, album, duration) {
   };
 }
 
+async function browseCatalog(env, url) {
+  if (!env.DB) return json({ error: "D1 binding DB is not configured" }, 503);
+  const page = Math.max(1, Math.min(10000, Number(url.searchParams.get("page")) || 1));
+  const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 30));
+  const offset = (page - 1) * limit;
+  const q = clean(url.searchParams.get("q"), 120);
+  const artist = clean(url.searchParams.get("artist"), 180);
+  const db = typeof env.DB.withSession === "function" ? env.DB.withSession("first-unconstrained") : env.DB;
+  const where = ["status='published'"];
+  const args = [];
+  if (q) { where.push("(lower(track_name) LIKE lower(?) OR lower(artist_name) LIKE lower(?))"); args.push("%" + q + "%", "%" + q + "%"); }
+  if (artist) { where.push("lower(artist_name)=lower(?)"); args.push(artist); }
+  const clause = where.join(" AND ");
+  const [rows, count] = await Promise.all([
+    db.prepare("SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE " + clause + " ORDER BY artist_name, track_name LIMIT ? OFFSET ?").bind(...args, limit, offset).all(),
+    db.prepare("SELECT COUNT(*) AS total FROM lyrics WHERE " + clause).bind(...args).first()
+  ]);
+  return json({ catalog: "JMMusic", page, limit, total: count?.total || 0, pages: Math.ceil((count?.total || 0) / limit), results: rows.results || [] }, 200, { "cache-control": "public, max-age=30, s-maxage=300" });
+}
+
+async function catalogStats(env) {
+  if (!env.DB) return json({ error: "D1 binding DB is not configured" }, 503);
+  const db = typeof env.DB.withSession === "function" ? env.DB.withSession("first-unconstrained") : env.DB;
+  const stats = await db.prepare("SELECT COUNT(*) AS tracks, COUNT(DISTINCT artist_name) AS artists, SUM(CASE WHEN synced_lyrics IS NOT NULL THEN 1 ELSE 0 END) AS synced_tracks, SUM(CASE WHEN plain_lyrics IS NOT NULL THEN 1 ELSE 0 END) AS plain_tracks FROM lyrics WHERE status='published'").first();
+  return json({ catalog: "JMMusic", ...stats, source_of_truth: "JMMusic D1", global_cache: Boolean(env.CACHE) }, 200, { "cache-control": "public, max-age=30, s-maxage=300" });
+}
+
 async function searchCatalog(request, env, url) {
   const q = clean(url.searchParams.get("q"), 120);
   const track = clean(url.searchParams.get("track_name"), 180);
@@ -273,6 +300,8 @@ async function handle(request, env) {
   if (!await rateLimit(request, env)) {
     return json({ error: "Rate limit exceeded" }, 429, { "retry-after": "60" });
   }
+  if (url.pathname === "/v1/catalog" && request.method === "GET") return browseCatalog(env, url);
+  if (url.pathname === "/v1/catalog/stats" && request.method === "GET") return catalogStats(env);
   if (url.pathname === "/v1/lyrics/search" && request.method === "GET") return searchCatalog(request, env, url);
   if (url.pathname === "/v1/lyrics" && request.method === "GET") {
     const track = clean(url.searchParams.get("track_name"), 180);
