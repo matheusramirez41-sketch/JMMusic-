@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - improve/offline-apk
-    paths:
-      - ".github/workflows/build-android.yml"
-      - "jmmusic-codigo.zip"
   workflow_dispatch:
 
 permissions:
