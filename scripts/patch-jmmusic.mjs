@@ -32,7 +32,7 @@ edit('src/components/NowPlayingView.tsx', source => {
 });
 
 edit('src/components/SearchBar.tsx', source => {
-  source = source.replace('  ListMusic\n} from \\'lucide-react\\';', '  ListMusic,\n  AlignLeft\n} from \\'lucide-react\\';');
+  source = source.replace("  ListMusic\n} from 'lucide-react';", "  ListMusic,\n  AlignLeft\n} from 'lucide-react';");
   source = source.replace("export type SearchFilterType = 'all' | 'songs' | 'artists' | 'albums';", "export type SearchFilterType = 'all' | 'songs' | 'artists' | 'albums' | 'lyrics';");
   source = source.replace("    { id: 'albums', label: 'Álbumes', icon: Disc3 },", "    { id: 'albums', label: 'Álbumes', icon: Disc3 },\n    { id: 'lyrics', label: 'Por letra', icon: AlignLeft },");
   source = source.replace('placeholder="Buscar canción, artista o álbum (ej. Bad Bunny, Coldplay, Shakira, Queen...)"', "placeholder={filterType === 'lyrics' ? 'Escribe una frase que recuerdes de la canción...' : 'Buscar canción, artista o álbum (ej. Bad Bunny, Coldplay, Shakira, Queen...)'}");
