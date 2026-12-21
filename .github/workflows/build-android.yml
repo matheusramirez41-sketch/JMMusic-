@@ -25,7 +25,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
       - name: Extract original project
-        run: unzip -q jmmusic-codigo.zip -d .
+        run: unzip -oq jmmusic-codigo.zip -d .
       - name: Apply verified bug fixes and lyrics search
         run: |
           node scripts/patch-jmmusic.mjs
