@@ -33,6 +33,27 @@ jobs:
         run: npm run check
       - name: Run API tests
         run: npm test
+      - name: Smoke test deployed Cloudflare API
+        working-directory: .
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://jmmusic-lyrics-api.matheusramirez41.workers.dev";
+          const healthResponse = await fetch(base + "/health");
+          const health = await healthResponse.json();
+          if (!healthResponse.ok || !health.ok || health.database !== "connected") {
+            throw new Error("Deployed API health check failed: " + JSON.stringify(health));
+          }
+          const url = new URL(base + "/v1/lyrics");
+          url.searchParams.set("track_name", "I Want to Live");
+          url.searchParams.set("artist_name", "Borislav Slavov");
+          url.searchParams.set("duration_seconds", "233");
+          const response = await fetch(url);
+          const data = await response.json();
+          if (!response.ok || !Array.isArray(data.lines) || data.lines.length === 0) {
+            throw new Error("Synced lyrics smoke test failed: HTTP " + response.status);
+          }
+          console.log(JSON.stringify({ health: health.ok, database: health.database, source: data.source?.name, synced_lines: data.lines.length }));
+          NODE
 
   test-app-integration:
     runs-on: ubuntu-latest
