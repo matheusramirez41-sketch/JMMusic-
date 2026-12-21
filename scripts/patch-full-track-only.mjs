@@ -9,7 +9,7 @@ function replaceRequired(file, oldText, newText) {
 replaceRequired(
   'src/services/youtubeService.ts',
   '        const singleTrack = serverData.results.find((r: any) => {',
-  '        const playableResults = serverData.results.filter((r: any) => Number(r.duration || 0) >= 90);\\n        const singleTrack = playableResults.find((r: any) => {'
+  '        const playableResults = serverData.results.filter((r: any) => Number(r.duration || 0) >= 90);\n        const singleTrack = playableResults.find((r: any) => {'
 );
 replaceRequired(
   'src/services/youtubeService.ts',
@@ -28,8 +28,8 @@ replaceRequired(
 );
 replaceRequired(
   'server.ts',
-  "          duration: 220,\\n          durationFormatted: '3:40',",
-  "          duration: 0,\\n          durationFormatted: 'Duración desconocida',"
+  "          duration: 220,\n          durationFormatted: '3:40',",
+  "          duration: 0,\n          durationFormatted: 'Duración desconocida',"
 );
 replaceRequired(
   'netlify/functions/search-video.mts',
