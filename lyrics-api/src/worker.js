@@ -83,14 +83,32 @@ function lyricPayload(row) {
   };
 }
 
+function lyricCacheKey(track, artist, album, duration) {
+  const raw = [normalize(track), normalize(artist), normalize(album || ""), duration || ""].join("|");
+  return "lyric:v1:" + raw;
+}
+
 async function localLookup(env, track, artist, album, duration) {
   if (!env.DB) throw new Error("D1 binding DB is not configured");
+  const key = lyricCacheKey(track, artist, album, duration);
+  if (env.CACHE) {
+    try {
+      const cached = await env.CACHE.get(key, "json");
+      if (cached) return cached.row || null;
+    } catch (error) { console.warn("Lyrics KV cache read failed", error); }
+  }
+  const db = typeof env.DB.withSession === "function" ? env.DB.withSession("first-unconstrained") : env.DB;
   let sql = "SELECT * FROM lyrics WHERE status='published' AND lower(track_name)=lower(?) AND lower(artist_name)=lower(?)";
   const args = [track, artist];
   if (album) { sql += " AND (album_name IS NULL OR lower(album_name)=lower(?))"; args.push(album); }
   if (duration) { sql += " AND (duration_seconds IS NULL OR abs(duration_seconds-?) <= 2)"; args.push(duration); }
   sql += " ORDER BY CASE WHEN synced_lyrics IS NOT NULL THEN 0 ELSE 1 END, updated_at DESC LIMIT 1";
-  return env.DB.prepare(sql).bind(...args).first();
+  const row = await db.prepare(sql).bind(...args).first();
+  if (env.CACHE) {
+    try { await env.CACHE.put(key, JSON.stringify({ row: row || null }), { expirationTtl: row ? 3600 : 60 }); }
+    catch (error) { console.warn("Lyrics KV cache write failed", error); }
+  }
+  return row;
 }
 
 async function providerGet(env, track, artist, album, duration) {
@@ -234,6 +252,9 @@ async function adminCreate(request, env) {
   const result = await env.DB.prepare(
     "INSERT INTO lyrics(track_name, artist_name, album_name, duration_seconds, language, plain_lyrics, synced_lyrics, rights_basis, rights_proof_url, source_name, source_url, status) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published')"
   ).bind(track, artist, album, duration, language, plain, synced, rights, proof, sourceName, sourceUrl).run();
+  if (env.CACHE) {
+    try { await env.CACHE.delete(lyricCacheKey(track, artist, album, duration)); } catch (error) { console.warn("Lyrics KV cache invalidation failed", error); }
+  }
   return json({ ok: true, id: result.meta.last_row_id, status: "published" }, 201);
 }
 
@@ -244,7 +265,7 @@ async function handle(request, env) {
     try {
       if (!env.DB) return json({ ok: false, database: "unconfigured" }, 503);
       await env.DB.prepare("SELECT 1").first();
-      return json({ ok: true, service: "JMMusic Lyrics API", version: env.API_VERSION || "1.0.0", database: "connected" });
+      return json({ ok: true, service: "JMMusic Lyrics API", version: env.API_VERSION || "1.0.0", database: "connected", global_cache: env.CACHE ? "connected" : "unconfigured", read_replication: typeof env.DB.withSession === "function" ? "enabled" : "unavailable" });
     } catch { return json({ ok: false, database: "error" }, 503); }
   }
   if (!url.pathname.startsWith("/v1/")) return json({ error: "Not found" }, 404);
