@@ -23,7 +23,9 @@ jobs:
       - name: Extract original project
         run: unzip -q jmmusic-codigo.zip -d .
       - name: Apply verified bug fixes and lyrics search
-        run: node scripts/patch-jmmusic.mjs
+        run: |
+          node scripts/patch-jmmusic.mjs
+          node scripts/patch-local-lyrics.mjs
       - name: Save patched source to branch
         run: |
           git config user.name "github-actions[bot]"
