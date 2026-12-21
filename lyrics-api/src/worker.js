@@ -334,7 +334,8 @@ async function searchCatalog(request, env, url) {
   } catch { /* Local results remain available if the provider is down. */ }
 
   const extraSearches = await Promise.allSettled(configuredProviders(env).map(async (provider) => {
-    if (!await providerAllowed(env, "provider-search-" + provider.name)) return [];\n    const remoteUrl = new URL(provider.base_url.replace(/\/$/, "") + "/v1/lyrics/search");
+    if (!await providerAllowed(env, "provider-search-" + provider.name)) return [];
+    const remoteUrl = new URL(provider.base_url.replace(/\/$/, "") + "/v1/lyrics/search");
     remoteUrl.searchParams.set("q", q || (track + " " + artist).trim());
     const headers = { Accept: "application/json" };
     if (provider.api_key_env && env[provider.api_key_env]) headers.Authorization = "Bearer " + env[provider.api_key_env];
