@@ -4,10 +4,14 @@ on:
   push:
     branches:
       - improve/offline-apk
+    paths:
+      - ".github/workflows/build-android.yml"
+      - "scripts/patch-jmmusic.mjs"
+      - "jmmusic-codigo.zip"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -18,6 +22,17 @@ jobs:
         uses: actions/checkout@v4
       - name: Extract original project
         run: unzip -q jmmusic-codigo.zip -d .
+      - name: Apply verified bug fixes and lyrics search
+        run: node scripts/patch-jmmusic.mjs
+      - name: Save patched source to branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/components/YouTubePlayerController.tsx src/components/NowPlayingView.tsx src/components/SearchBar.tsx src/components/BrowseView.tsx src/services/lyricsService.ts
+          if ! git diff --cached --quiet; then
+            git commit -m "fix: stabilize playback and add lyric phrase search"
+            git push
+          fi
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -34,6 +49,8 @@ jobs:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Type-check
+        run: npx tsc --noEmit
       - name: Build web application
         run: npm run build
       - name: Preserve incomplete legacy Android resources
@@ -55,4 +72,3 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-
