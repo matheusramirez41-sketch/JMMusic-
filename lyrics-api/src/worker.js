@@ -295,6 +295,22 @@ async function searchCatalog(request, env, url) {
       }));
     }
   } catch { /* Local results remain available if the provider is down. */ }
+
+  const extraSearches = await Promise.allSettled(configuredProviders(env).map(async (provider) => {
+    const remoteUrl = new URL(provider.base_url.replace(/\/$/, "") + "/v1/lyrics/search");
+    remoteUrl.searchParams.set("q", q || (track + " " + artist).trim());
+    const headers = { Accept: "application/json" };
+    if (provider.api_key_env && env[provider.api_key_env]) headers.Authorization = "Bearer " + env[provider.api_key_env];
+    const response = await fetch(remoteUrl, { headers, signal: AbortSignal.timeout(6000) });
+    if (!response.ok) return [];
+    const payload = await response.json();
+    return (Array.isArray(payload.results) ? payload.results : []).slice(0, 20).map((x) => ({
+      provider: provider.name, track_name: x.track_name, artist_name: x.artist_name,
+      album_name: x.album_name || null, duration_seconds: x.duration_seconds || null,
+      has_synced_lyrics: Boolean(x.has_synced_lyrics),
+    }));
+  }));
+  for (const result of extraSearches) if (result.status === "fulfilled") external.push(...result.value);
   return json({
     results: local.results.map((x) => ({
       id: x.id, track_name: x.track_name, artist_name: x.artist_name, album_name: x.album_name,
@@ -303,7 +319,8 @@ async function searchCatalog(request, env, url) {
       source: x.source_name, catalog: "JMMusic",
     })),
     external,
-    note: "External provider results are not copied into the JMMusic catalog. Only rights-cleared submissions are stored.",
+    providers_queried: ["LRCLIB", ...configuredProviders(env).map((p) => p.name)],
+    note: "External provider results are returned separately and are not copied into the JMMusic catalog. Storage depends on each provider license and terms.",
   }, 200, { "cache-control": "public, max-age=30, s-maxage=120" });
 }
 
