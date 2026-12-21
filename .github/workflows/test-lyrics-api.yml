@@ -1,4 +1,4 @@
-name: Test JMMusic Lyrics API
+name: Test JMMusic Lyrics API and app integration
 
 on:
   push:
@@ -6,10 +6,12 @@ on:
       - feature/jmmusic-lyrics-api
     paths:
       - "lyrics-api/**"
+      - "scripts/*.mjs"
       - ".github/workflows/test-lyrics-api.yml"
   pull_request:
     paths:
       - "lyrics-api/**"
+      - "scripts/*.mjs"
       - ".github/workflows/test-lyrics-api.yml"
   workflow_dispatch:
 
@@ -17,7 +19,7 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  test-api:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -27,5 +29,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm test
-      - run: npm run check
+      - name: Check Worker syntax
+        run: npm run check
+      - name: Run API tests
+        run: npm test
+
+  test-app-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate patch scripts
+        run: |
+          node --check scripts/patch-jmmusic.mjs
+          node --check scripts/patch-local-lyrics.mjs
+          node --check scripts/patch-full-track-only.mjs
+      - name: Patch app and run production checks
+        run: |
+          mkdir -p /tmp/jmmusic
+          unzip -oq jmmusic-codigo.zip -d /tmp/jmmusic
+          cd /tmp/jmmusic
+          node "$GITHUB_WORKSPACE/scripts/patch-jmmusic.mjs"
+          node "$GITHUB_WORKSPACE/scripts/patch-local-lyrics.mjs"
+          node "$GITHUB_WORKSPACE/scripts/patch-full-track-only.mjs"
+          npm install --no-audit --no-fund
+          npx tsc --noEmit
+          npm run build
