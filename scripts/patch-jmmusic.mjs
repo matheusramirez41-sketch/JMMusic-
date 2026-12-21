@@ -93,7 +93,7 @@ edit('src/services/lyricsService.ts', source => {
 edit('src/components/BrowseView.tsx', source => {
   source = source.replace(
     "import { SearchBar, SearchFilterType } from './SearchBar';",
-    "import { SearchBar, SearchFilterType } from './SearchBar';\nimport { searchLyricsByPhrase, LyricSearchHit } from '../services/lyricsService';"
+    "import { SearchBar, SearchFilterType } from './SearchBar';\nimport { searchLyricsByPhrase } from '../services/lyricsService';\\nimport type { LyricSearchHit } from '../services/lyricsService';"
   );
   source = source.replace(
     "  const [apiAlbumResults, setApiAlbumResults] = useState<AlbumItem[]>([]);",
