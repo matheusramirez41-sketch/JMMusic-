@@ -1,0 +1,34 @@
+name: Inspect JMMusic source archive
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "jmmusic-codigo.zip"
+      - ".github/workflows/inspect-source.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract project archive
+        run: |
+          mkdir -p extracted
+          unzip -q jmmusic-codigo.zip -d extracted
+          echo "## Extracted project files" >> "$GITHUB_STEP_SUMMARY"
+          find extracted -maxdepth 5 -type f | sort | head -400 | tee /tmp/file-list.txt
+          cat /tmp/file-list.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "## Build manifests" >> "$GITHUB_STEP_SUMMARY"
+          find extracted -type f \( -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'pubspec.yaml' -o -name 'package.json' -o -name 'AndroidManifest.xml' -o -name 'gradlew' \) -print | sort | tee /tmp/manifests.txt
+          cat /tmp/manifests.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload extracted source for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: jmmusic-extracted-source
+          path: extracted/
+          if-no-files-found: error
+          retention-days: 7
