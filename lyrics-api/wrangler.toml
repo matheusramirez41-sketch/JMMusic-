@@ -30,3 +30,7 @@ namespace_id = "812348"
   [ratelimits.simple]
   limit = 30
   period = 60
+
+[[kv_namespaces]]
+binding = "CACHE"
+id = "ee3dd3617309404291dab93433d5b0d9"
