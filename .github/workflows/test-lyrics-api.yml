@@ -1,0 +1,31 @@
+name: Test JMMusic Lyrics API
+
+on:
+  push:
+    branches:
+      - feature/jmmusic-lyrics-api
+    paths:
+      - "lyrics-api/**"
+      - ".github/workflows/test-lyrics-api.yml"
+  pull_request:
+    paths:
+      - "lyrics-api/**"
+      - ".github/workflows/test-lyrics-api.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lyrics-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - run: npm run check
