@@ -162,13 +162,18 @@ async function searchCatalog(request, env, url) {
   const artist = clean(url.searchParams.get("artist_name"), 180);
   if (!q && !track) return json({ error: "Provide q or track_name" }, 400);
   if (!env.DB) return json({ error: "D1 binding DB is not configured" }, 503);
-  const local = q
-    ? await env.DB.prepare(
-        "SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE status='published' AND (lower(plain_lyrics) LIKE lower(?) OR lower(synced_lyrics) LIKE lower(?)) ORDER BY track_name LIMIT 20"
-      ).bind("%" + q + "%", "%" + q + "%").all()
-    : await env.DB.prepare(
-        "SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE status='published' AND (lower(track_name) LIKE lower(?) OR lower(artist_name) LIKE lower(?)) ORDER BY track_name LIMIT 20"
-      ).bind("%" + track + "%", "%" + artist + "%").all();
+  let local = { results: [] };
+  try {
+    local = q
+      ? await env.DB.prepare(
+          "SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE status='published' AND (lower(plain_lyrics) LIKE lower(?) OR lower(synced_lyrics) LIKE lower(?)) ORDER BY track_name LIMIT 20"
+        ).bind("%" + q + "%", "%" + q + "%").all()
+      : await env.DB.prepare(
+          "SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE status='published' AND (lower(track_name) LIKE lower(?) OR lower(artist_name) LIKE lower(?)) ORDER BY track_name LIMIT 20"
+        ).bind("%" + track + "%", "%" + artist + "%").all();
+  } catch (error) {
+    console.warn("JMMusic D1 catalog temporarily unavailable; continuing with providers", error);
+  }
   let external = [];
   try {
     if (!await providerAllowed(env, "lrclib-search")) throw new Error("External lyrics search is temporarily throttled");
@@ -254,7 +259,12 @@ async function handle(request, env) {
     const duration = Number(url.searchParams.get("duration_seconds"));
     if (!track || !artist) return json({ error: "track_name and artist_name are required" }, 400);
     const validDuration = Number.isInteger(duration) && duration > 0 && duration <= 3600 ? duration : null;
-    const local = await localLookup(env, track, artist, album, validDuration);
+    let local = null;
+    try {
+      local = await localLookup(env, track, artist, album, validDuration);
+    } catch (error) {
+      console.warn("JMMusic D1 catalog temporarily unavailable; using live provider fallback", error);
+    }
     if (local) {
       const payload = lyricPayload(local);
       return json(payload, 200, { "cache-control": "public, max-age=60, s-maxage=86400" });
