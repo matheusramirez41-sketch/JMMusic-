@@ -14,7 +14,7 @@ A public lyrics API does not grant redistribution rights. LRCLIB's own terms sta
 
 ## API
 
-- `GET /health` — checks the D1 binding.
+- `GET /health` — checks D1, KV cache, and D1 read-replica session support.
 - `GET /v1/lyrics?track_name=...&artist_name=...&album_name=...&duration_seconds=...` — own catalog first, then live LRCLIB exact-signature lookup.
 - `GET /v1/lyrics/search?q=...` or `?track_name=...&artist_name=...` — searches JMMusic's catalog and returns LRCLIB metadata separately.
 - `GET /v1/lyrics/:id` — retrieves one published JMMusic record.
@@ -35,7 +35,7 @@ Do not put ADMIN_TOKEN or any Cloudflare API token in the APK or Git.
 
 ## Capacity and costs
 
-The Worker is stateless and runs at Cloudflare's edge. D1 stores only rights-cleared records and lookup metadata. Edge caching is enabled only for the JMMusic-owned catalog; live third-party lyrics use `Cache-Control: no-store`. The Free plan has hard quotas (including Workers request limits), so this is not an unlimited free service. Measure traffic and move to a paid plan or add caching only where the content license permits it.
+The Worker is stateless and runs at Cloudflare's edge. D1 read queries use `withSession("first-unconstrained")` so Cloudflare can route them to regional read replicas. Workers KV is used as a global cache for JMMusic-owned catalog lookups (one-hour positive TTL, one-minute negative TTL); admin writes invalidate the matching key. Live third-party lyrics are never copied into KV or D1 and use `Cache-Control: no-store`. KV is eventually consistent, so it is a read cache, not the source of truth. The Free plan still has hard quotas and is not unlimited; measure traffic and upgrade when real usage requires it.
 
 ## Local checks
 
