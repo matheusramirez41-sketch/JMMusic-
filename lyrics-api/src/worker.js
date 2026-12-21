@@ -188,6 +188,7 @@ function configuredProviders(env) {
 }
 
 async function extraProviderGet(provider, env, track, artist, album, duration) {
+  if (!await providerAllowed(env, "provider-" + provider.name)) return null;
   const url = new URL(provider.base_url.replace(/\/$/, "") + "/v1/lyrics");
   url.searchParams.set("track_name", track);
   url.searchParams.set("artist_name", artist);
@@ -297,7 +298,7 @@ async function searchCatalog(request, env, url) {
   } catch { /* Local results remain available if the provider is down. */ }
 
   const extraSearches = await Promise.allSettled(configuredProviders(env).map(async (provider) => {
-    const remoteUrl = new URL(provider.base_url.replace(/\/$/, "") + "/v1/lyrics/search");
+    if (!await providerAllowed(env, "provider-search-" + provider.name)) return [];\n    const remoteUrl = new URL(provider.base_url.replace(/\/$/, "") + "/v1/lyrics/search");
     remoteUrl.searchParams.set("q", q || (track + " " + artist).trim());
     const headers = { Accept: "application/json" };
     if (provider.api_key_env && env[provider.api_key_env]) headers.Authorization = "Bearer " + env[provider.api_key_env];
@@ -424,4 +425,4 @@ export default {
   },
 };
 
-export { parseLrc, handle };
+export { parseLrc, handle, configuredProviders };
