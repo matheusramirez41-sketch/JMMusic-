@@ -14,3 +14,19 @@ API_VERSION = "1.0.0"
 LRCLIB_BASE_URL = "https://lrclib.net"
 LRCLIB_USER_AGENT = "JMMusic Lyrics API/1.0 (https://github.com/matheusramirez41-sketch/JMMusic-)"
 CORS_ORIGIN = "*"
+
+[[ratelimits]]
+name = "API_LIMITER"
+namespace_id = "812347"
+
+  [ratelimits.simple]
+  limit = 300
+  period = 60
+
+[[ratelimits]]
+name = "PROVIDER_LIMITER"
+namespace_id = "812348"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
