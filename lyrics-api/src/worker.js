@@ -187,10 +187,8 @@ async function browseCatalog(env, url) {
   if (q) { where.push("(lower(track_name) LIKE lower(?) OR lower(artist_name) LIKE lower(?))"); args.push("%" + q + "%", "%" + q + "%"); }
   if (artist) { where.push("lower(artist_name)=lower(?)"); args.push(artist); }
   const clause = where.join(" AND ");
-  const [rows, count] = await Promise.all([
-    db.prepare("SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE " + clause + " ORDER BY artist_name, track_name LIMIT ? OFFSET ?").bind(...args, limit, offset).all(),
-    db.prepare("SELECT COUNT(*) AS total FROM lyrics WHERE " + clause).bind(...args).first()
-  ]);
+  const rows = await db.prepare("SELECT id, track_name, artist_name, album_name, duration_seconds, language, synced_lyrics IS NOT NULL AS has_synced_lyrics, plain_lyrics IS NOT NULL AS has_plain_lyrics, source_name FROM lyrics WHERE " + clause + " ORDER BY artist_name, track_name LIMIT ? OFFSET ?").bind(...args, limit, offset).all();
+  const count = await db.prepare("SELECT COUNT(*) AS total FROM lyrics WHERE " + clause).bind(...args).first();
   return json({ catalog: "JMMusic", page, limit, total: count?.total || 0, pages: Math.ceil((count?.total || 0) / limit), results: rows.results || [] }, 200, { "cache-control": "public, max-age=30, s-maxage=300" });
 }
 
