@@ -30,11 +30,12 @@ jobs:
         run: |
           node scripts/patch-jmmusic.mjs
           node scripts/patch-local-lyrics.mjs
+          node scripts/patch-full-track-only.mjs
       - name: Save patched source to branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/components/YouTubePlayerController.tsx src/components/NowPlayingView.tsx src/components/SearchBar.tsx src/components/BrowseView.tsx src/services/lyricsService.ts
+          git add src/components/YouTubePlayerController.tsx src/components/NowPlayingView.tsx src/components/SearchBar.tsx src/components/BrowseView.tsx src/services/lyricsService.ts src/services/youtubeService.ts server.ts netlify/functions/search-video.mts
           if ! git diff --cached --quiet; then
             git commit -m "fix: stabilize playback and add lyric phrase search"
             git pull --rebase origin improve/offline-apk
