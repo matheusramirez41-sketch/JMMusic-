@@ -111,7 +111,7 @@ async function localLookup(env, track, artist, album, duration) {
   return row;
 }
 
-async function providerGet(env, track, artist, album, duration) {
+async function lrclibGet(env, track, artist, album, duration) {
   if (!await providerAllowed(env, "lrclib-get")) throw Object.assign(new Error("JMMusic is protecting the external lyrics provider quota"), { status: 503, retryAfter: 30 });
   const base = (env.LRCLIB_BASE_URL || "https://lrclib.net").replace(/\/$/, "");
   const headers = {
@@ -172,6 +172,60 @@ async function providerGet(env, track, artist, album, duration) {
     storage: "provider-only",
     attribution_required: true,
   };
+}
+
+
+// Extra providers are configured by the operator, never by the client.
+// Each endpoint must implement the small JMMusic JSON contract documented in README.
+function configuredProviders(env) {
+  let configured = [];
+  try { configured = JSON.parse(env.LYRICS_PROVIDERS || "[]"); } catch { return []; }
+  if (!Array.isArray(configured)) return [];
+  return configured.filter((p) =>
+    p && typeof p.name === "string" && typeof p.base_url === "string" &&
+    /^https:\/\//i.test(p.base_url) && p.type === "jmmusic-json"
+  ).slice(0, 4);
+}
+
+async function extraProviderGet(provider, env, track, artist, album, duration) {
+  const url = new URL(provider.base_url.replace(/\/$/, "") + "/v1/lyrics");
+  url.searchParams.set("track_name", track);
+  url.searchParams.set("artist_name", artist);
+  if (album) url.searchParams.set("album_name", album);
+  if (duration) url.searchParams.set("duration_seconds", String(duration));
+  const headers = { Accept: "application/json" };
+  if (provider.api_key_env && env[provider.api_key_env]) headers.Authorization = "Bearer " + env[provider.api_key_env];
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(7000) });
+  if (response.status === 404) return null;
+  if (response.status === 429) throw new Error(provider.name + " rate limit");
+  if (!response.ok) throw new Error(provider.name + " unavailable");
+  const data = await response.json();
+  const synced = typeof data.synced_lyrics === "string" ? data.synced_lyrics : null;
+  if (!synced) return null;
+  return {
+    track_name: data.track_name || track, artist_name: data.artist_name || artist,
+    album_name: data.album_name || null, duration_seconds: data.duration_seconds || null,
+    language: data.language || "und", plain_lyrics: data.plain_lyrics || null,
+    synced_lyrics: synced, lines: parseLrc(synced), has_word_sync: Boolean(data.has_word_sync),
+    source: { name: provider.name, url: provider.base_url },
+    storage: "provider-only", attribution_required: true,
+  };
+}
+
+async function providerGet(env, track, artist, album, duration) {
+  const providers = configuredProviders(env);
+  const tasks = [
+    lrclibGet(env, track, artist, album, duration),
+    ...providers.map((p) => extraProviderGet(p, env, track, artist, album, duration)),
+  ];
+  const results = await Promise.allSettled(tasks);
+  const found = results
+    .filter((r) => r.status === "fulfilled" && r.value && r.value.synced_lyrics)
+    .map((r) => r.value);
+  if (found.length) return found[0];
+  const errors = results.filter((r) => r.status === "rejected");
+  if (errors.length === results.length) throw Object.assign(new Error("All configured lyrics providers are unavailable"), { status: 502 });
+  return null;
 }
 
 async function browseCatalog(env, url) {
