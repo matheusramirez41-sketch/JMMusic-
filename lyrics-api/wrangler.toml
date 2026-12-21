@@ -6,7 +6,7 @@ workers_dev = true
 [[d1_databases]]
 binding = "DB"
 database_name = "jmmusic-lyrics"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "7afa3ce8-f3ba-4497-ae7c-a3f79cf18867"
 migrations_dir = "migrations"
 
 [vars]
