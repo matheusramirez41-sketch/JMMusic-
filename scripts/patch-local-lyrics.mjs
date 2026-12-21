@@ -3,7 +3,7 @@ const file = 'src/services/lyricsService.ts';
 let source = fs.readFileSync(file, 'utf8');
 const apiStart = source.indexOf('export async function searchAndFetchLyrics(');
 const lookupStart = source.indexOf('  try {\n    // 3. Exact match query with full artist name', apiStart);
-const returnNull = source.indexOf('\n  return null;\\n}', lookupStart);
+const returnNull = source.indexOf('\n  return null;\n}', lookupStart);
 if (apiStart < 0 || lookupStart < 0 || returnNull < 0) throw new Error('Lyrics lookup section not found for API integration');
 
 const apiLookup = [
