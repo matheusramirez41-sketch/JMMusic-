@@ -213,10 +213,46 @@ async function extraProviderGet(provider, env, track, artist, album, duration) {
   };
 }
 
+
+async function musixmatchGet(env, track, artist, album, duration) {
+  if (!env.MUSIXMATCH_API_KEY) return null;
+  if (!await providerAllowed(env, "musixmatch")) return null;
+  const url = new URL("https://api.musixmatch.com/ws/1.1/matcher.subtitle.get");
+  url.searchParams.set("apikey", env.MUSIXMATCH_API_KEY);
+  url.searchParams.set("q_track", track);
+  url.searchParams.set("q_artist", artist);
+  url.searchParams.set("subtitle_format", "lrc");
+  if (duration) {
+    url.searchParams.set("f_subtitle_length", String(duration));
+    url.searchParams.set("f_subtitle_length_max_deviation", "3");
+  }
+  const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(7000) });
+  if (response.status === 404) return null;
+  if (response.status === 429) throw Object.assign(new Error("Musixmatch rate limit"), { status: 503, retryAfter: 30 });
+  if (!response.ok) throw new Error("Musixmatch unavailable");
+  const payload = await response.json();
+  const message = payload?.message;
+  const subtitle = message?.body?.subtitle;
+  if (!subtitle?.subtitle_body) return null;
+  const synced = subtitle.subtitle_body;
+  const lines = parseLrc(synced);
+  if (!lines.length) return null;
+  return {
+    track_name: track, artist_name: artist, album_name: album || null,
+    duration_seconds: Number(subtitle.subtitle_length) || duration || null,
+    language: subtitle.subtitle_language || "und", plain_lyrics: null,
+    synced_lyrics: synced, lines, has_word_sync: false,
+    source: { name: "Musixmatch", url: "https://www.musixmatch.com" },
+    storage: "provider-only", attribution_required: true,
+    copyright_notice: subtitle.lyrics_copyright || null,
+  };
+}
+
 async function providerGet(env, track, artist, album, duration) {
   const providers = configuredProviders(env);
   const tasks = [
     lrclibGet(env, track, artist, album, duration),
+    musixmatchGet(env, track, artist, album, duration),
     ...providers.map((p) => extraProviderGet(p, env, track, artist, album, duration)),
   ];
   const results = await Promise.allSettled(tasks);
@@ -320,7 +356,7 @@ async function searchCatalog(request, env, url) {
       source: x.source_name, catalog: "JMMusic",
     })),
     external,
-    providers_queried: ["LRCLIB", ...configuredProviders(env).map((p) => p.name)],
+    providers_queried: ["LRCLIB", ...(env.MUSIXMATCH_API_KEY ? ["Musixmatch"] : []), ...configuredProviders(env).map((p) => p.name)],
     note: "External provider results are returned separately and are not copied into the JMMusic catalog. Storage depends on each provider license and terms.",
   }, 200, { "cache-control": "public, max-age=30, s-maxage=120" });
 }
