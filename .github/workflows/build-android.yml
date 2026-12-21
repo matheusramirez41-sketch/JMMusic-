@@ -10,6 +10,10 @@ on:
       - "jmmusic-codigo.zip"
   workflow_dispatch:
 
+concurrency:
+  group: jmmusic-android-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -33,6 +37,7 @@ jobs:
           git add src/components/YouTubePlayerController.tsx src/components/NowPlayingView.tsx src/components/SearchBar.tsx src/components/BrowseView.tsx src/services/lyricsService.ts
           if ! git diff --cached --quiet; then
             git commit -m "fix: stabilize playback and add lyric phrase search"
+            git pull --rebase origin improve/offline-apk
             git push
           fi
       - name: Set up Node.js
