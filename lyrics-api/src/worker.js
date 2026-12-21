@@ -94,6 +94,7 @@ async function localLookup(env, track, artist, album, duration) {
 }
 
 async function providerGet(env, track, artist, album, duration) {
+  if (!await providerAllowed(env, "lrclib-get")) throw Object.assign(new Error("JMMusic is protecting the external lyrics provider quota"), { status: 503, retryAfter: 30 });
   const base = (env.LRCLIB_BASE_URL || "https://lrclib.net").replace(/\/$/, "");
   const url = new URL(base + "/api/get");
   url.searchParams.set("track_name", track);
