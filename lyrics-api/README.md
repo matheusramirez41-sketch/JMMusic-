@@ -16,6 +16,8 @@ A public lyrics API does not grant redistribution rights. LRCLIB's own terms sta
 
 - `GET /health` — checks D1, KV cache, and D1 read-replica session support.
 - `GET /v1/lyrics?track_name=...&artist_name=...&album_name=...&duration_seconds=...` — own catalog first, then live LRCLIB exact-signature lookup.
+- `GET /v1/catalog` — paginated browse of JMMusic-owned published tracks only (`q`, `artist`, `page`, `limit`).
+- `GET /v1/catalog/stats` — first-party catalog counts (tracks, artists, synced/plain records).
 - `GET /v1/lyrics/search?q=...` or `?track_name=...&artist_name=...` — searches JMMusic's catalog and returns LRCLIB metadata separately.
 - `GET /v1/lyrics/:id` — retrieves one published JMMusic record.
 - `POST /v1/admin/lyrics` — imports a rights-cleared record. Requires `Authorization: Bearer <ADMIN_TOKEN>`.
@@ -43,6 +45,10 @@ The Worker is stateless and runs at Cloudflare's edge. D1 read queries use `with
 npm test
 npm run check
 ```
+
+## Catalog policy and growth
+
+The JMMusic catalog is the source of truth for stored lyrics. Browse endpoints never mix in third-party records. A cache hit is served from Workers KV; a miss reads D1 using Cloudflare regional read sessions. External LRCLIB results remain visibly separate and are not imported automatically. Grow the catalog with original, licensed, or documented public-domain lyrics; do not claim coverage for tracks that have not been imported and rights-checked.
 
 ## JMMusic integration
 
