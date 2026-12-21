@@ -6,7 +6,7 @@ on:
       - improve/offline-apk
     paths:
       - ".github/workflows/build-android.yml"
-      - "scripts/patch-jmmusic.mjs"
+      - "scripts/*.mjs"
       - "jmmusic-codigo.zip"
   workflow_dispatch:
 
