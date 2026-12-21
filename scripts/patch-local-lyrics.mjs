@@ -48,4 +48,31 @@ const replacement = [
 ].join('\n');
 
 fs.writeFileSync(file, source.slice(0, start) + replacement);
-console.log('Local cached-lyrics phrase search enabled.');
+
+const browseFile = 'src/components/BrowseView.tsx';
+let browse = fs.readFileSync(browseFile, 'utf8');
+browse = browse.replace(
+  'Resultados verificados contra el texto de la letra disponible.',
+  'Busca en letras precargadas y letras guardadas previamente en este teléfono; no consulta todo el catálogo musical.'
+).replace(
+  'No encontré una letra que contenga esa frase. Prueba con una frase más larga y exacta.',
+  'Esa frase no aparece en las letras guardadas. Carga primero la letra de esa canción y vuelve a buscar.'
+);
+fs.writeFileSync(browseFile, browse);
+
+const searchFile = 'src/components/SearchBar.tsx';
+let search = fs.readFileSync(searchFile, 'utf8');
+search = search.replace(
+  'Escribe una frase que recuerdes de la canción...',
+  'Busca una frase en las letras guardadas en este teléfono...'
+);
+fs.writeFileSync(searchFile, search);
+
+const playerFile = 'src/components/NowPlayingView.tsx';
+let player = fs.readFileSync(playerFile, 'utf8');
+player = player.replace("useState<string>('Shazam Sincronizada')", "useState<string>('Letras sincronizadas')");
+player = player.replace("'Identificar con Shazam'", "'Shazam no configurado'");
+player = player.replace('title="Identificar la canción con Shazam y sincronizar su letra oficial completa"', 'title="Requiere integrar ShazamKit y configurar un token de Apple"');
+fs.writeFileSync(playerFile, player);
+
+console.log('Local cached-lyrics phrase search enabled; Shazam claims made explicit.');
