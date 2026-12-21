@@ -1,0 +1,80 @@
+name: Test JMMusic Lyrics API and app integration
+
+on:
+  push:
+    branches:
+      - feature/jmmusic-lyrics-api
+    paths:
+      - "lyrics-api/**"
+      - "scripts/*.mjs"
+      - ".github/workflows/test-lyrics-api.yml"
+  pull_request:
+    paths:
+      - "lyrics-api/**"
+      - "scripts/*.mjs"
+      - ".github/workflows/test-lyrics-api.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lyrics-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker syntax
+        run: npm run check
+      - name: Run API tests
+        run: npm test
+      - name: Smoke test deployed Cloudflare API
+        working-directory: .
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://jmmusic-lyrics-api.matheusramirez41.workers.dev";
+          const healthResponse = await fetch(base + "/health");
+          const health = await healthResponse.json();
+          if (!healthResponse.ok || !health.ok || health.database !== "connected") {
+            throw new Error("Deployed API health check failed: " + JSON.stringify(health));
+          }
+          const url = new URL(base + "/v1/lyrics");
+          url.searchParams.set("track_name", "I Want to Live");
+          url.searchParams.set("artist_name", "Borislav Slavov");
+          url.searchParams.set("duration_seconds", "233");
+          const response = await fetch(url);
+          const data = await response.json();
+          if (!response.ok || !Array.isArray(data.lines) || data.lines.length === 0) {
+            throw new Error("Synced lyrics smoke test failed: HTTP " + response.status);
+          }
+          console.log(JSON.stringify({ health: health.ok, database: health.database, source: data.source?.name, synced_lines: data.lines.length }));
+          NODE
+
+  test-app-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate patch scripts
+        run: |
+          node --check scripts/patch-jmmusic.mjs
+          node --check scripts/patch-local-lyrics.mjs
+          node --check scripts/patch-full-track-only.mjs
+      - name: Patch app and run production checks
+        run: |
+          mkdir -p /tmp/jmmusic
+          unzip -oq jmmusic-codigo.zip -d /tmp/jmmusic
+          cd /tmp/jmmusic
+          node "$GITHUB_WORKSPACE/scripts/patch-jmmusic.mjs"
+          node "$GITHUB_WORKSPACE/scripts/patch-local-lyrics.mjs"
+          node "$GITHUB_WORKSPACE/scripts/patch-full-track-only.mjs"
+          npm install --no-audit --no-fund
+          npx tsc --noEmit
+          npm run build

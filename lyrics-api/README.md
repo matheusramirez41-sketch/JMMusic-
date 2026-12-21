@@ -1,0 +1,49 @@
+# JMMusic Lyrics API
+
+A standalone Cloudflare Worker + D1 service for JMMusic. The API prioritizes the rights-cleared JMMusic catalog and uses LRCLIB as a live fallback, not as a database to scrape or mirror.
+
+## Important content policy
+
+A public lyrics API does not grant redistribution rights. LRCLIB's own terms state that third-party lyrics may be copyrighted and that the API consumer is responsible for lawful use. Therefore:
+
+- LRCLIB results are fetched live and are **not copied into D1 or permanently cached**.
+- Only original, licensed, or documented public-domain lyrics may be added to the JMMusic catalog.
+- Every stored record requires an HTTPS source URL and rights-proof URL.
+- Do not bulk-scrape LRCLIB or bypass its rate limits. Identify the client, honor 429/Retry-After, and keep requests sequential.
+- The JMMusic catalog grows through rights-cleared imports and verified contributions, not by silently cloning someone else's database.
+
+## API
+
+- `GET /health` — checks the D1 binding.
+- `GET /v1/lyrics?track_name=...&artist_name=...&album_name=...&duration_seconds=...` — own catalog first, then live LRCLIB exact-signature lookup.
+- `GET /v1/lyrics/search?q=...` or `?track_name=...&artist_name=...` — searches JMMusic's catalog and returns LRCLIB metadata separately.
+- `GET /v1/lyrics/:id` — retrieves one published JMMusic record.
+- `POST /v1/admin/lyrics` — imports a rights-cleared record. Requires `Authorization: Bearer <ADMIN_TOKEN>`.
+
+Synced lines are returned as `lines: [{time, text}]`, with seconds as floating-point values. The original LRC string is retained for exact timing.
+
+## Deploy
+
+1. Create a Cloudflare D1 database named `jmmusic-lyrics`.
+2. Replace `REPLACE_WITH_D1_DATABASE_ID` in `wrangler.toml` with the returned ID.
+3. From this directory, run `npx wrangler d1 migrations apply jmmusic-lyrics --remote`.
+4. Set secrets: `npx wrangler secret put ADMIN_TOKEN` and `npx wrangler secret put RATE_LIMIT_SALT`.
+5. Deploy: `npx wrangler deploy`.
+6. Set `CORS_ORIGIN` to the production app origin if known; `*` is only a development default.
+
+Do not put ADMIN_TOKEN or any Cloudflare API token in the APK or Git.
+
+## Capacity and costs
+
+The Worker is stateless and runs at Cloudflare's edge. D1 stores only rights-cleared records and lookup metadata. Edge caching is enabled only for the JMMusic-owned catalog; live third-party lyrics use `Cache-Control: no-store`. The Free plan has hard quotas (including Workers request limits), so this is not an unlimited free service. Measure traffic and move to a paid plan or add caching only where the content license permits it.
+
+## Local checks
+
+```sh
+npm test
+npm run check
+```
+
+## JMMusic integration
+
+Use `GET /v1/lyrics` with the actual track title, artist, album, and duration. If the response has `synced_lyrics`, drive the active line from the audio player's current time. Do not call the provider on every progress tick; fetch once per track and keep the response in the app's local cache.

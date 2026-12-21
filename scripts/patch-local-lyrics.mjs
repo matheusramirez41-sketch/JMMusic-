@@ -1,6 +1,46 @@
 import fs from 'node:fs';
 const file = 'src/services/lyricsService.ts';
 let source = fs.readFileSync(file, 'utf8');
+const apiStart = source.indexOf('export async function searchAndFetchLyrics(');
+const lookupStart = source.indexOf('  try {\n    // 3. Exact match query with full artist name', apiStart);
+const returnNull = source.indexOf('\n  return null;\n}', lookupStart);
+if (apiStart < 0 || lookupStart < 0 || returnNull < 0) throw new Error('Lyrics lookup section not found for API integration');
+
+const apiLookup = [
+  '  try {',
+  '    const fetchFromApi = async (artist: string) => {',
+  '      const url = new URL("https://jmmusic-lyrics-api.matheusramirez41.workers.dev/v1/lyrics");',
+  '      url.searchParams.set("track_name", cleanTitle);',
+  '      url.searchParams.set("artist_name", artist);',
+  '      const response = await fetch(url.toString(), { signal: AbortSignal.timeout(12000) });',
+  '      if (response.status === 404) return null;',
+  '      if (!response.ok) throw new Error("JMMusic Lyrics API: " + response.status);',
+  '      const data: any = await response.json();',
+  '      const parsed = Array.isArray(data.lines) && data.lines.length',
+  '        ? data.lines.map((line: any) => ({ time: Number(line.time), text: String(line.text || "") })).filter((line: SyncedLyricLine) => Number.isFinite(line.time) && line.text)',
+  '        : (data.synced_lyrics ? parseLrc(data.synced_lyrics) : []);',
+  '      const plain = data.plain_lyrics || data.plainLyrics || (parsed.length ? parsed.map((line: SyncedLyricLine) => line.text).join("\\n") : null);',
+  '      if (!parsed.length && !plain) return null;',
+  '      const payload = {',
+  '        syncedLyrics: parsed.length ? parsed : null,',
+  '        plainLyrics: plain,',
+  '        trackTitle: data.track_name || data.trackName || cleanTitle,',
+  '        artist: data.artist_name || data.artistName || artist',
+  '      };',
+  '      saveLyricsToCache(key1, payload);',
+  '      saveLyricsToCache(normKey1, payload);',
+  '      return payload;',
+  '    };',
+  '    let payload = await fetchFromApi(cleanArtist);',
+  '    if (!payload && primaryArtist && primaryArtist !== cleanArtist) payload = await fetchFromApi(primaryArtist);',
+  '    if (payload) return payload;',
+  '  } catch (error) {',
+  '    console.warn("JMMusic Lyrics API lookup notice:", error);',
+  '  }'
+].join('\n');
+
+source = source.slice(0, lookupStart) + apiLookup + source.slice(returnNull);
+
 const start = source.indexOf('export interface LyricSearchHit {');
 if (start < 0) throw new Error('Lyric search patch section not found');
 
@@ -19,30 +59,16 @@ const replacement = [
   "    .replace(new RegExp('[^a-z0-9\\\\s]', 'g'), ' ').replace(new RegExp('\\\\s+', 'g'), ' ').trim();",
   '}',
   '',
-  '/** Search only lyrics already bundled or cached on this device; no fake global-catalog search. */',
-  'export function searchLyricsByPhrase(phrase: string): LyricSearchHit[] {',
-  '  const query = normalizeLyricSearchText(phrase);',
+  '/** Search the JMMusic catalog and external metadata through our API; lyrics text is not copied into search results. */',
+  'export async function searchLyricsByPhrase(phrase: string): Promise<LyricSearchHit[]> {',
+  '  const query = phrase.trim();',
   '  if (query.length < 4) return [];',
-  '  const results: LyricSearchHit[] = [];',
-  '  const seen = new Set<string>();',
-  '  const addMatch = (title: string, artist: string, lyrics: string) => {',
-  '    const normalized = normalizeLyricSearchText(lyrics);',
-  '    const index = normalized.indexOf(query);',
-  '    const key = normalizeLyricSearchText(title + " " + artist);',
-  '    if (index < 0 || seen.has(key)) return;',
-  '    seen.add(key);',
-  '    const snippet = lyrics.slice(Math.max(0, index - 70), Math.min(lyrics.length, index + phrase.length + 100)).replace(new RegExp("\\\\s+", "g"), " ").trim();',
-  '    results.push({ id: results.length + 1, trackName: title, artistName: artist, albumName: "", duration: 0, snippet });',
-  '  };',
-  '  lyricsMemoryCache.forEach(item => {',
-  '    const lyrics = item.plainLyrics || (item.syncedLyrics || []).map(line => line.text).join("\\n");',
-  '    addMatch(item.trackTitle, item.artist, lyrics);',
-  '  });',
-  '  Object.values(PRELOADED_SYNCED_LRC).forEach(item => {',
-  '    const lyrics = parseLrc(item.lrc).map(line => line.text).join("\\n");',
-  '    addMatch(item.title, item.artist, lyrics);',
-  '  });',
-  '  return results.slice(0, 20);',
+  '  const response = await fetch("https://jmmusic-lyrics-api.matheusramirez41.workers.dev/v1/lyrics/search?q=" + encodeURIComponent(query), { signal: AbortSignal.timeout(12000) });',
+  '  if (!response.ok) throw new Error("JMMusic Lyrics API: " + response.status);',
+  '  const data: any = await response.json();',
+  '  const local = Array.isArray(data.results) ? data.results.map((hit: any) => ({ id: Number(hit.id), trackName: String(hit.track_name), artistName: String(hit.artist_name), albumName: String(hit.album_name || ""), duration: Number(hit.duration_seconds || 0), snippet: "Coincidencia encontrada en el catálogo JMMusic." })) : [];',
+  '  const external = Array.isArray(data.external) ? data.external.map((hit: any) => ({ id: -Math.abs(Number(hit.provider_id)), trackName: String(hit.track_name), artistName: String(hit.artist_name), albumName: String(hit.album_name || ""), duration: Number(hit.duration_seconds || 0), snippet: "Coincidencia encontrada en LRCLIB a través de JMMusic." })) : [];',
+  '  return [...local, ...external].slice(0, 20);',
   '}',
   ''
 ].join('\n');
@@ -53,10 +79,10 @@ const browseFile = 'src/components/BrowseView.tsx';
 let browse = fs.readFileSync(browseFile, 'utf8');
 browse = browse.replace(
   'Resultados verificados contra el texto de la letra disponible.',
-  'Busca en letras precargadas y letras guardadas previamente en este teléfono; no consulta todo el catálogo musical.'
+  'Busca frases en el catálogo de JMMusic y en las fuentes conectadas a su API.'
 ).replace(
   'No encontré una letra que contenga esa frase. Prueba con una frase más larga y exacta.',
-  'Esa frase no aparece en las letras guardadas. Carga primero la letra de esa canción y vuelve a buscar.'
+  'No encontré coincidencias para esa frase en el catálogo disponible.'
 );
 fs.writeFileSync(browseFile, browse);
 
@@ -64,7 +90,7 @@ const searchFile = 'src/components/SearchBar.tsx';
 let search = fs.readFileSync(searchFile, 'utf8');
 search = search.replace(
   'Escribe una frase que recuerdes de la canción...',
-  'Busca una frase en las letras guardadas en este teléfono...'
+  'Busca una frase que recuerdes de la canción...'
 );
 fs.writeFileSync(searchFile, search);
 
